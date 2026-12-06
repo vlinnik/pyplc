@@ -24,10 +24,14 @@ class ModbusServer():
         
     def start(self):
         slave_init(self._port)
-        slave_mapping(0,self._data_bank.bs_inpts>>1,False,16)
-        slave_mapping(0,self._data_bank.bs_holds>>1,True,16)
-        slave_mapping(0,self._data_bank.bs_coils<<3,True,1)
-        slave_mapping(0,self._data_bank.bs_digis<<3,False,1)
+        #без следующего вывода на консоль slave_start завершается с ошибкой. TODO: разобраться почему
+        logger.info(f'Открываем доступ к переменным через modbus tcp')
+        if self._data_bank.bs_inpts>=2: 
+            slave_mapping(0,self._data_bank.bs_inpts>>1,False,False)
+        if self._data_bank.bs_digis>0: slave_mapping(0,self._data_bank.bs_digis<<3,False,True)
+        if self._data_bank.bs_holds>=2: 
+            slave_mapping(0,self._data_bank.bs_holds>>1,True,False)
+        if self._data_bank.bs_coils>0: slave_mapping(0,self._data_bank.bs_coils<<3,True,True)
         slave_start( )
         
     def stop(self):

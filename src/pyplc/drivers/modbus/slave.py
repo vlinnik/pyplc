@@ -2,16 +2,19 @@ import struct
 import sys
 from pyplc.utils.logging import logger
 from pyplc.device import IOService
-from pyplc.pou import Attribute,AttrDescriptor
-from typing import List,Dict,Any
+from pyplc.pou import Attribute,AttrDescriptor,Var,InVar
+from pyplc.channel import IWord,IBool,ICounter8
+
+from typing import List,Dict,Any,Union
 from pyplc.drivers.modbus import VIEW
 
 if sys.platform=='esp32':
     from pyplc.drivers.modbus.platform_esp32 import ModbusServer,DataBank
 else:
     from pyplc.drivers.modbus.platform_pc import ModbusServer,DataBank
-        
-    
+
+T = Union[Attribute,Var]        
+
 class Publisher(IOService):
     ROLE_DIRTY  = 0
     ROLE_VALUE  = 1
@@ -19,10 +22,10 @@ class Publisher(IOService):
     def __init__(self,*args, name: str, host: str='0.0.0.0',port: int = 5020, **kwargs):
         logger.info(f'Подготовка ModbusTCP SLAVE на {port}')
         super().__init__(*args,name=name,**kwargs)
-        self._coil:List[Attribute] = [] #< доступно для чтения/записи (Q)
-        self._digi:List[Attribute] = [] #< доступно для чтения        (I)
-        self._inpt:List[Attribute] = [] #< доступно для чтения
-        self._hold:List[Attribute] = [] #< доступно для чтения/записи
+        self._coil:List[T] = [] #< доступно для чтения/записи (Q)
+        self._digi:List[T] = [] #< доступно для чтения        (I)
+        self._inpt:List[T] = [] #< доступно для чтения
+        self._hold:List[T] = [] #< доступно для чтения/записи
         self._view: VIEW
         self._db: DataBank
         self._server: ModbusServer
@@ -32,20 +35,33 @@ class Publisher(IOService):
     def mkview(self,start:int,end:int)-> VIEW:
         return VIEW(self._view.mem[start:end],self._view.dirty[start:end])
 
-    def register(self,var: Attribute,*_,name: str):
+    def register(self,var: Union[Attribute,Var],*_,name: str):
         super().register(var,name=name)
-        if var.T is bool:
-            if var.hint & AttrDescriptor.WRITE:
-                self._coil.append(var)
+        if isinstance(var,Attribute):
+            if var.T is bool:
+                if var.hint & AttrDescriptor.WRITE:
+                    self._coil.append(var)
+                else:
+                    self._digi.append(var)
             else:
-                self._digi.append(var)
-        else:
-            if var.hint & AttrDescriptor.WRITE:
-                self._hold.append(var)
+                if var.hint & AttrDescriptor.WRITE:
+                    self._hold.append(var)
+                else:
+                    self._inpt.append(var)
+        elif isinstance(var,Var):
+            if isinstance(var,InVar) and var.input is not None: #подключенные переменные input менять бесполезно 
+                if var.T is bool:
+                    self._digi.append(var)
+                else:
+                    self._inpt.append(var)
             else:
-                self._inpt.append(var)
+                if var.T is bool:
+                    self._coil.append(var)
+                else:
+                    self._hold.append(var)
                             
     def touch_bool(self,val:bool,user: Dict[int,Any]={ }):
+        if Publisher.ROLE_MASK not in user: return
         mask = user[Publisher.ROLE_MASK]
         user[Publisher.ROLE_DIRTY][0] |= mask
         if val:
@@ -54,11 +70,12 @@ class Publisher(IOService):
             user[Publisher.ROLE_VALUE][0] &=~mask
 
     def touch_float(self,val: float,user: Dict[int,Any]={ }):
+        if Publisher.ROLE_DIRTY not in user: return
         struct.pack_into('I',user[Publisher.ROLE_DIRTY],0,0xFFFFFFFF)
         struct.pack_into('f',user[Publisher.ROLE_VALUE],0,val )
-        pass
 
     def touch_word(self,val:int,user: Dict[int,Any]={ }):
+        if Publisher.ROLE_DIRTY not in user: return
         struct.pack_into('H',user[Publisher.ROLE_DIRTY],0,0xFFFF)
         struct.pack_into('H',user[Publisher.ROLE_VALUE],0,(val & 0xFFFF) )
 

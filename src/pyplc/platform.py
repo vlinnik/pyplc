@@ -78,8 +78,8 @@ def platform_init():
             
         if drv not in init_args:
             try:
-                with open(f'{conf.etc}/{drv}.yaml','r') as etc:
-                    init_args[drv] = yaml.safe_load(etc)
+                with open(f'{conf.etc}/{drv}.yaml','r') as etc:                    
+                    init_args[drv] = yaml.safe_load(etc) or { }
                 logger.info(f'Загружен файл с параметрами для {drv}')
             except Exception as e:
                 if drv not in ['krax','posto']: 

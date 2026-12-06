@@ -4,7 +4,7 @@ def slave_init(port:int=502):
 def slave_start():
     ...
 
-def slave_mapping(start:int,size:int,rw:bool,bits:int)->int:
+def slave_mapping(start:int,size:int,rw:bool,bits:bool)->int:
     ...
 
 def slave_read_to(dest: memoryview,mask: memoryview):

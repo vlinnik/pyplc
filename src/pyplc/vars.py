@@ -3,11 +3,12 @@
 Объект, использующий эти дескрипторы должен иметь атрибут _data_:Tuple[Var,...] = ()
 """
 
-from typing import Optional, Callable, Any, Union, Tuple, Protocol,List
+from typing import Optional, Callable, Any, Union, Tuple, Protocol,Dict
 
 T = Union[int, float, bool]
 L = Callable[[], T]
 N = Callable[[Any], None]
+X = Callable[[Any,Dict], None]  #notify с дополнительным параметром user:Dict 
 IN = Union[T, L]
 OUT = Union[T, N]
 IN_BOOL = Optional[Union[bool, Callable[[], bool]]]
@@ -17,14 +18,19 @@ OUT_BOOL = Optional[Union[bool, Callable[[bool], None]]]
 OUT_FLOAT = Optional[Union[float, Callable[[float], None]]]
 OUT_INT = Optional[Union[int, Callable[[int], None]]]
 
+class X(Protocol):
+    def __call__(self, data: Any, user_ctx: Dict = ...) -> None:
+        ...
 
 class Var:
     def __init__(self, value: T , *_ , name: str = '') -> None:
         self.value: T = value
         self.notify: Tuple[N, ...] = ()
+        self.notify_ctx: Tuple[X,...] = ()
         self.dirty = False
         self.name: str = name
         self.T = type(value)
+        self.user:Dict[int,Any]={}  #< пользовательские данные для личных целей. Используется в modbus.slave например
 
     def __repr__(self):
         return f'Var(name={repr(self.name)},value={type(self.value).__name__}({repr(self.value)}))'
@@ -36,6 +42,8 @@ class Var:
         if self.dirty:
             for n in self.notify:
                 n(self.value)
+            for n in self.notify_ctx:
+                n(self.value,self.user)
         self.dirty = False
 
     def read(self)->T:
@@ -45,12 +53,23 @@ class Var:
         self.dirty=self.value!=value
         self.value = self.T(value)
         
-    def bind(self,sink: N):
-        sink(self.value)
-        self.notify += (sink,)
+    def __call__(self, *args):
+        if len(args)>0:
+            self.write(args[0])
+            return args[0]
+        return self.read()
+        
+    def bind(self,sink: X):
+        try:
+            sink(self.value,self.user)  #если пройдет - значит второй параметр можно передавать
+            self.notify_ctx += (sink,)
+        except:
+            self.notify += (sink,)
 
     def unbind(self,sink):
-        pass
+        print('unbind VAR')
+        #self.notify = tuple(filter( lambda x: not (x == sink), self.notify ))
+
         
 class VarObjProto(Protocol):
     """VarDescriptor использует следующие поля
@@ -180,8 +199,11 @@ class StrDescriptor(VarDescriptor):
 
 
 class InputDescriptor(VarDescriptor):
-    def __init__(self, value: T,/, cached: bool = False, hidden: bool = True, **kwargs):
-        super().__init__(value,cached=cached, hidden=hidden,*kwargs)
+    def __init__(self, value: T,*_, cached: bool = False, hidden: bool = True, **kwargs):
+        if kwargs:
+            super().__init__(value,cached=cached, hidden=hidden,*kwargs)
+        else:
+            super().__init__(value,cached=cached, hidden=hidden)
 
     def __set__(self, obj, value: IN):
         if not callable(value) or obj is None:
@@ -191,8 +213,11 @@ class InputDescriptor(VarDescriptor):
         e.input = value
 
 class OutputDescriptor(VarDescriptor):
-    def __init__(self, value: T,/,cached: bool = False, hidden: bool = True,**kwargs):
-        super().__init__(value,cached=cached,hidden=hidden,*kwargs)
+    def __init__(self, value: T,*_,cached: bool = False, hidden: bool = True,**kwargs):
+        if kwargs:
+            super().__init__(value,cached=cached,hidden=hidden,*kwargs)
+        else:
+            super().__init__(value,cached=cached,hidden=hidden)
 
     def __set__(self, obj, value: OUT):
         if self.index is None:
