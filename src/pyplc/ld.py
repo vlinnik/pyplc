@@ -1,3 +1,4 @@
+from __future__ import annotations
 from pyplc.pou import POU,IN_ANY
 from typing import Any,Callable,Optional,Protocol,Tuple
 
